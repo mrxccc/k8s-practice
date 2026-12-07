@@ -146,12 +146,58 @@ kubectl describe deploy web       # 给人看的摘要，事件也在这里
 
 你写 0 副本，它就真的给你 0 个。
 
-## 八、课后练习
+## 八、命令式 vs 声明式：一个真实报错
+
+新手第一次一定会撞上这个：
+
+```bash
+kubectl create deployment web --image=nginx:alpine --replicas=3
+# error: failed to create deployment: deployments.apps "web" already exists
+```
+
+**这不是 bug，是语义差异。**
+
+- `create` 是命令式：语义为「从无到有创建一个」，所以它要求目标不存在。它只实现了「创建」这条路径，没有「已存在则更新」。
+- `apply` 是声明式：语义为「让集群变成这个文件的样子」，不管现在什么样。存在就更新差异，不存在就创建。
+
+**幂等**（idempotent）是声明式的核心性质：`apply` 执行一百次，结果和第一次一样；`create` 执行两次，第二次报错。
+
+```bash
+kubectl apply -f manifests/01-web-deployment.yaml   # 幂等
+kubectl diff  -f manifests/01-web-deployment.yaml   # 先看会改什么，再决定
+```
+
+日常工作的正确姿势：**清单文件是唯一事实来源，永远 `apply`，不 `create`。**
+
+## 九、清单字段速查（都实测验证过）
+
+下面这些规则不是抄文档，是在 v1.36.1 集群上用 `--dry-run=server` 逐条试出来的。
+
+| 规则 | 实测结果 |
+|---|---|
+| `selector` 创建后能否修改 | ❌ `spec.selector: Invalid value: field is immutable` |
+| `selector` 与 `template.labels` 不匹配 | ❌ `selector does not match template labels` |
+| `maxSurge: 0` + `maxUnavailable: 0` | ❌ `may not be 0 when maxSurge is 0` |
+| Deployment 用 `restartPolicy: OnFailure` | ❌ `supported values: "Always"` |
+| 只写 `limits`，不写 `requests` | ✅ `requests` 被自动设为 `limits` 的值 |
+| `image` 用 `:latest` | ✅ `imagePullPolicy` 被强制为 `Always` |
+| `requests == limits` | ✅ QoS = `Guaranteed` |
+| 只写 `requests` | ✅ QoS = `Burstable` |
+| 删除 Deployment | ✅ 其 Pod 级联删除（属主关系） |
+
+三条最容易踩的坑：
+
+1. **`selector` 不可变**。改了就得删了重建，否则线上永远卡在报错。
+2. **只写 `limits` 不写 `requests`** 看似省事，实际把 requests 顶到了 limits，会让调度器以为这个 Pod 很吃资源，可能调度不上去。
+3. **CPU 超限是限速，内存超限是杀进程**。CPU 是「可压缩资源」，内存不是——这个区别后面讲资源管理时会反复出现。
+
+## 十、课后练习
 
 1. 把副本缩到 0，再缩回 1，观察 Pod 的 `AGE` 和名字变化规律。
 2. `kubectl get pods -o wide` 里 `NOMINATED NODE` 和 `READINESS GATES` 都是 `<none>`，猜猜它们是干什么的（提示：调度和就绪判断，后续课会讲）。
 3. 删掉整个 Deployment：`kubectl delete deployment web`，看 Pod 是否一起消失，想想为什么。
+4. 故意写一个 `selector` 和 `template.labels` 不一致的清单，看看报错长什么样——亲手撞一次比看十遍文档记得牢。
 
-## 九、下一课
+## 十一、下一课
 
 **Pod 到底是什么**：为什么不是直接跑容器？Pod 里那个 `pause` 容器干什么用？为什么一个 Pod 里的容器能用 localhost 互相访问？

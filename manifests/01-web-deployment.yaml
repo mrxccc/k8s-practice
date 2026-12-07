@@ -1,42 +1,226 @@
+# =============================================================================
 # 第一课配套清单：web Deployment
+# =============================================================================
 #
 # 用法:
-#   kubectl apply -f manifests/01-web-deployment.yaml
-#   kubectl get deploy,pods -l app=web -o wide
+#   kubectl apply -f manifests/01-web-deployment.yaml     # 声明式：让集群变成这个文件的样子
+#   kubectl diff -f manifests/01-web-deployment.yaml      # 先看会改什么，再决定是否应用
+#   kubectl delete -f manifests/01-web-deployment.yaml    # 删除本文件定义的全部资源
 #
 # 这个文件写的是"期望状态"（spec）。
-# 控制器会不断对比 spec 和 status，把现实拉向 spec。
+# 控制器会不断对比 spec 和 status，把现实拉向 spec —— 这就是调和循环。
+#
+# 注意：apply 是幂等的，执行一百次结果一样。
+#       create 是一次性的，对象已存在就直接报错。
+# =============================================================================
+
+# --------------------------------------------------------------------------
+# apiVersion：用哪一版 API 来理解这个对象。
+# 写法是 "组/版本"，决定字段长什么样。
+#   apps/v1  = 属于 apps 组、版本 v1（Deployment / StatefulSet / DaemonSet 都在这）
+#   省略组名则表示核心组，例如 v1（Pod / Service / ConfigMap）
+# 查集群支持哪些：kubectl api-resources
 apiVersion: apps/v1
+
+# kind：这个对象是什么类型。
+# 大写开头，与 apiVersion 一起构成"资源类型"的唯一标识。
+# 查全部类型：kubectl api-resources | grep -i deploy
 kind: Deployment
+
+# --------------------------------------------------------------------------
+# metadata：这个对象的"身份证"，不管它做什么，都在这一节描述。
 metadata:
+
+  # name：对象名，同一 namespace 内同类资源必须唯一。
+  # 规则：小写字母、数字、'-'、'.'，最长 253 字符。
+  # 这个名字会成为 Pod 名的前缀，所以会看到 web-5d6b5c7df9-46dnr 这样的形式。
   name: web
+
+  # namespace：放在哪个逻辑隔离区里。
+  # 不写则用当前 context 的默认 namespace（通常是 default）。
+  # 写成别的（如 namespace: demo）时，该 namespace 必须先存在，否则 apply 报错。
+  # namespace: default
+
+  # labels：标签，键值对，用来"选"对象而不是"认"对象。
+  # Service、Deployment 的 selector 都靠它匹配；kubectl get -l 也靠它过滤。
+  # 命名建议：加前缀区分归属，如 app.kubernetes.io/name。
   labels:
-    app: web
-    lesson: "01"
+    app: web          # 业务标识，后面 Service 会用它选中这批 Pod
+    lesson: "01"      # 课程标识，cleanup.sh 靠它批量清理
+
+  # annotations：注解，也是键值对，但给"人或工具"读，不参与选择。
+  # 适合放说明、构建信息、外部系统对接配置（如 Ingress 的 nginx 参数）。
+  # annotations:
+  #   course.example.com/chapter: "1"
+
+# --------------------------------------------------------------------------
+# spec：期望状态。这是你真正要表达"我要什么"的地方。
 spec:
-  replicas: 3          # ← 改这个数字，就是第一课的全部"操作"
+
+  # replicas：副本数 —— 第一课的核心。
+  # Deployment 会保证"任何时刻"有这么多 Pod 处于 Running 状态。
+  # 改这个数字 = 扩缩容。删 Pod 不会让数量变少，只会被补回来。
+  # 写成 0 就是真的 0 个，K8s 不会自作主张。
+  replicas: 3
+
+  # selector：这个 Deployment 管哪些 Pod。
+  # 它通过标签匹配来认领 Pod，所以下面 template 里的标签必须能匹配上这里。
+  # ⚠️ 关键限制：selector 创建后不可修改，改了会报
+  #    "field is immutable"。要改就删了重建。
   selector:
+
+    # matchLabels：精确匹配，键和值都要对得上。
+    # 另有一种 matchExpressions 支持 In / NotIn / Exists 这类集合运算。
     matchLabels:
-      app: web
+      app: web        # ← 必须和 template.metadata.labels 完全一致
+
+  # strategy：更新 Pod 时怎么换。只有 RollingUpdate 和 Recreate 两种。
+  #
+  #   RollingUpdate（默认）：先起新的，逐步替换，全程有 Pod 在服务 → 不中断
+  #   Recreate：先全杀，再全部重建 → 有停机时间，但不会新旧混跑
+  #
+  # 需要"绝不出现两个版本同时跑"的场景（比如数据库迁移）用 Recreate。
   strategy:
     type: RollingUpdate
+
+    # rollingUpdate 的两个旋钮，只有 type 是 RollingUpdate 时才生效。
     rollingUpdate:
+
+      # maxSurge：更新时最多可以"多出来"几个 Pod（可以是数字或百分比）。
+      # 设 1 表示先多起 1 个新的；设 25% 表示按副本数比例算。
+      # 这个值决定更新速度的上限，也决定高峰时需要多少额外资源。
       maxSurge: 1
+
+      # maxUnavailable：更新时最多允许"少几个"Pod 可用。
+      # 设 0 表示任何时候都不能少，必须先起新的再杀旧的 —— 最安全但最慢。
+      # 设 0 必须配合 maxSurge 大于 0，否则新旧都不让动，更新会卡死。
       maxUnavailable: 0
+
+  # revisionHistoryLimit：保留多少个历史版本用于回滚，默认 10。
+  # kubectl rollout undo 就是从这里取旧版本。设 0 则完全无法回滚。
+  # revisionHistoryLimit: 10
+
+  # minReadySeconds：新 Pod 就绪后，还要再观察多少秒才算"真正可用"。
+  # 默认 0，即一就绪就继续下一个。设成 10 能挡住"起来了但马上崩"的情况。
+  # minReadySeconds: 10
+
+  # progressDeadlineSeconds：多久没进展就判定这次发布失败（默认 600）。
+  # 超时后 status 会出现 Progressing=False，方便告警发现卡住的发布。
+  # progressDeadlineSeconds: 600
+
+  # template：Pod 模板。注意它是"造 Pod 的图纸"，本身不是 Pod。
+  # 每次扩副本、每次重建，都按这张图纸造一个新的。
   template:
+
     metadata:
+      # 这里定义的标签会被加到每个生成的 Pod 上。
+      # 必须包含能匹配上面 selector.matchLabels 的键值对，否则 apply 直接被拒：
+      #   "selector does not match template labels"
       labels:
         app: web
+
+      # Pod 级别的 annotation，也会传给每个 Pod。
+      # annotations:
+      #   prometheus.io/scrape: "true"
+
     spec:
+      # restartPolicy：容器退出后怎么办。默认 Always（永远重启）。
+      # 这一项正是"容器级自愈"的来源。
+      #   Always    普通服务用这个
+      #   OnFailure 只有失败才重启，正常退出就不管
+      #   Never     从不重启，配合 Job 使用
+      # ⚠️ Deployment 只允许 Always，写别的会被 API Server 拒绝。
+      restartPolicy: Always
+
+      # terminationGracePeriodSeconds：删 Pod 时给容器多少秒善后（默认 30）。
+      # kubelet 先发 SIGTERM，超时还没退出就 SIGKILL。
+      # 应用如果处理长连接，要把这个值和应用的优雅退出时间对齐。
+      # terminationGracePeriodSeconds: 30
+
+      # containers：容器列表，至少一个。
+      # 同一个 Pod 里的多个容器共享网络（可用 localhost 互访）和存储卷。
       containers:
+
+          # name：容器名，同一 Pod 内唯一。
+          # 日志里会用它区分来源：kubectl logs <pod> -c nginx
         - name: nginx
+
+          # image：镜像地址，不写 registry 则默认 Docker Hub。
+          # 生产环境建议写完整地址并固定 digest，避免"同名镜像内容变了"：
+          #   registry.example.com/nginx@sha256:abc123...
           image: nginx:alpine
+
+          # imagePullPolicy：什么时候去拉镜像。
+          #   IfNotPresent 本地有就不拉（默认，配合固定 tag 使用）
+          #   Always       每次都拉（tag 是 latest 时的默认值）
+          #   Never        只用本地已有的，拉不到就失败
+          # ⚠️ 用 latest 标签会被强制按 Always 处理，所以生产别用 latest。
+          imagePullPolicy: IfNotPresent
+
+          # ports：声明容器监听哪些端口。
+          # ⚠️ 这里只是"声明"，不改变容器实际行为，删了也不会导致访问不通。
+          #    它的价值是：让 describe 能显示端口、让 Service 的 targetPort 能按名字引用。
           ports:
+              # containerPort：容器内部监听的端口，必须和镜像里应用实际端口一致。
             - containerPort: 80
+              # name：给端口起名，Service 里可以用名字引用（targetPort: http）。
+              # 一个 Pod 有多个端口时必须都命名。
+              name: http
+              # protocol：TCP（默认）或 UDP。
+              protocol: TCP
+
+          # resources：资源请求与限制。这是调度和稳定性的核心，务必写。
           resources:
+
+            # requests：调度依据 —— "我至少要这么多"。
+            # 调度器按这个值找有足够余量的节点；节点资源按 requests 总量来卖。
+            # 写太小 → 实际超用，节点被打爆；写太大 → 资源浪费、Pod 调度不上。
             requests:
+              # cpu 单位：
+              #   1000m = 1 核。50m = 0.05 核 ≈ 5% 的一个核。
+              #   100m 的容器每秒最多用 0.1 秒 CPU 时间，但可以瞬间用满多核。
               cpu: 50m
+              # 内存单位：Mi / Gi（二进制），M / G（十进制，别混用）。
+              # ⚠️ 内存和 CPU 不同：内存是"不可压缩资源"，超了就 OOMKilled，不会被限速。
               memory: 64Mi
+
+            # limits：硬上限 —— "我最多只能用这么多"。
+            #   CPU 超限 → 被限速（throttle），变慢但不死
+            #   内存超限 → 直接被 OOMKilled 杀掉重启
             limits:
               cpu: 200m
               memory: 128Mi
+
+            # 关于 requests / limits 的关系，决定 Pod 的 QoS 等级：
+            #   requests = limits  → Guaranteed（最稳，节点资源紧张时最后被驱逐）
+            #   只写了 requests   → Burstable
+            #   两个都没写        → BestEffort（最先被驱逐）
+            # ⚠️ 常见坑：只写 limits 不写 requests，K8s 会把 requests 默认设成 limits。
+
+          # env：直接写死环境变量。敏感信息别用这个，用 Secret。
+          # env:
+          #   - name: TZ
+          #     value: Asia/Shanghai
+
+          # envFrom：把整个 ConfigMap / Secret 导成环境变量。
+          # envFrom:
+          #   - configMapRef:
+          #       name: web-config
+
+          # command / args：覆盖镜像的 ENTRYPOINT / CMD。
+          # 排查时常用 command: ["sleep", "3600"] 让容器不退出，方便 exec 进去看。
+          # command: ["nginx"]
+          # args: ["-g", "daemon off;"]
+
+          # volumeMounts：把卷挂进容器。配合下面的 volumes 使用。
+          # volumeMounts:
+          #   - name: config
+          #     mountPath: /etc/nginx/conf.d
+          #     readOnly: true
+
+      # volumes：Pod 级别的卷，被上面的 volumeMounts 引用。
+      # 空的 configMap 卷常用于挂配置文件；emptyDir 用于容器间共享临时文件。
+      # volumes:
+      #   - name: config
+      #     configMap:
+      #       name: web-config
