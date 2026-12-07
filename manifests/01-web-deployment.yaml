@@ -1,0 +1,42 @@
+# 第一课配套清单：web Deployment
+#
+# 用法:
+#   kubectl apply -f manifests/01-web-deployment.yaml
+#   kubectl get deploy,pods -l app=web -o wide
+#
+# 这个文件写的是"期望状态"（spec）。
+# 控制器会不断对比 spec 和 status，把现实拉向 spec。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+    lesson: "01"
+spec:
+  replicas: 3          # ← 改这个数字，就是第一课的全部"操作"
+  selector:
+    matchLabels:
+      app: web
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi

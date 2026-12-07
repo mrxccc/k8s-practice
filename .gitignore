@@ -1,0 +1,11 @@
+# Docker / K8s 本地实验通用忽略项
+.DS_Store
+*.log
+*.tmp
+.env
+.env.*
+!.env.example
+
+# 练习过程中产生的导出文件
+out/
+*.bak
