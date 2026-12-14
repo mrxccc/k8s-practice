@@ -1,0 +1,80 @@
+# =============================================================================
+# 第二课配套清单 D：Init Container
+# =============================================================================
+#
+# 用法:
+#   kubectl apply -f manifests/02-init-container.yaml
+#   kubectl get pod init-demo -w      # 会先看到 Init:0/1
+#
+# initContainers 的特点：
+#   1. 在 containers 之前按顺序执行，全部成功才启动主容器
+#   2. 每跑完一个就退出，不占运行资源
+#   3. 任何一个失败，整个 Pod 会重试，主容器永远等不到启动
+#   4. 不能用 lifecycle hook，不支持 readinessProbe
+# =============================================================================
+
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: init-demo
+  labels:
+    app: init-demo
+    lesson: "02"
+
+spec:
+  # 共享卷：init 容器往里面写东西，主容器读
+  volumes:
+    - name: workdir
+      emptyDir: {}
+
+  # initContainers 会按声明顺序执行。
+  # 这里放两个，让你看到"一个一个来"的效果。
+  initContainers:
+      # 第一个 init：模拟"等待依赖就绪"
+    - name: wait-deps
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          echo "[init-1] 开始：$(date +%H:%M:%S)"
+          echo "[init-1] 模拟等待数据库就绪 5 秒…"
+          sleep 5
+          echo "[init-1] 依赖已就绪：$(date +%H:%M:%S)"
+
+      # 第二个 init：往共享卷写一个文件，供主容器读取
+    - name: prepare-files
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          echo "[init-2] 开始准备文件：$(date +%H:%M:%S)"
+          echo "这行内容由 init 容器生成，时间 $(date +%H:%M:%S)" > /workdir/hello.txt
+          echo "[init-2] 已写入 /workdir/hello.txt"
+          sleep 2
+          echo "[init-2] 完成"
+      volumeMounts:
+        - name: workdir
+          mountPath: /workdir
+
+  containers:
+    - name: main
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          echo "[main] 我终于启动了：$(date +%H:%M:%S)"
+          echo "[main] 读取 init 容器留下的文件："
+          cat /workdir/hello.txt
+          echo "[main] 休眠保持运行"
+          sleep 3600
+      volumeMounts:
+        - name: workdir
+          mountPath: /workdir
+      resources:
+        requests:
+          cpu: 10m
+          memory: 8Mi
+        limits:
+          cpu: 50m
+          memory: 16Mi

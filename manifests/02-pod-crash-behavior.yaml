@@ -1,0 +1,55 @@
+# =============================================================================
+# 第二课配套清单 B：一个容器崩了，整个 Pod 会怎样？
+# =============================================================================
+#
+# 用法:
+#   kubectl apply -f manifests/02-pod-crash-behavior.yaml
+#
+# 这个 Pod 有两个容器：
+#   main  正常跑 nginx
+#   crasher  故意 20 秒后退出
+#
+# 观察重点：crasher 退出后，main 会怎样？Pod 的 IP 会变吗？名字会变吗？
+# 答案会让你对"Pod 是最小单位"有更深的理解。
+# =============================================================================
+
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: crash-demo
+  labels:
+    app: crash-demo
+    lesson: "02"
+
+spec:
+  # restartPolicy 是 Pod 级别的，作用于所有容器。
+  # Always：任何容器退出都重启它（Deployment 只允许这个值）
+  restartPolicy: Always
+
+  containers:
+    - name: main
+      image: nginx:alpine
+      ports:
+        - containerPort: 80
+
+    # 这个容器的唯一任务是：跑 20 秒后自己退出。
+    # 它退出后会被 kubelet 重启（因为 restartPolicy: Always），
+    # 但它永远不会"拖垮"同 Pod 的 main 容器。
+    - name: crasher
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          echo "crasher 启动于 $(date +%H:%M:%S)，PID=$$"
+          echo "我将在 20 秒后退出"
+          sleep 20
+          echo "crasher 主动退出于 $(date +%H:%M:%S)"
+          exit 1
+      resources:
+        requests:
+          cpu: 10m
+          memory: 8Mi
+        limits:
+          cpu: 50m
+          memory: 16Mi

@@ -1,0 +1,74 @@
+# =============================================================================
+# 第二课配套清单：一个 Pod 里装两个容器
+# =============================================================================
+#
+# 用法:
+#   kubectl apply -f manifests/02-shared-network-pod.yaml
+#   kubectl get pod two-containers -o wide
+#
+# 这个清单故意不走 Deployment，直接用 Pod，因为要看清"Pod 本身"是什么。
+# 生产环境你几乎不会这么写 —— 后面会讲为什么。
+#
+# 实验目的：证明同一个 Pod 里的两个容器共享同一个网络栈。
+#   container A (nginx) 监听 80
+#   container B (busybox) 用 localhost:80 就能访问 A
+#   两个容器之间用 localhost，不是 127.0.0.1 以外的地址
+# =============================================================================
+
+apiVersion: v1
+
+# kind: Pod —— K8s 里最小的可调度单位。
+# 注意它不是"一个容器"，而是"一组共享网络和存储的容器"。
+kind: Pod
+
+metadata:
+  name: two-containers
+  labels:
+    app: two-containers
+    lesson: "02"
+
+spec:
+  # containers: 这个 Pod 里有几个容器。
+  # 同一个 Pod 里的所有容器：
+  #   1. 共享同一个 network namespace → 同一个 IP、同一个端口空间 → 可用 localhost 互访
+  #   2. 共享同一个 IPC namespace → 可以用共享内存通信
+  #   3. 共享 Volume → 可以交换文件
+  # 但它们的文件系统和进程空间是隔离的，一个容器看不到另一个的进程。
+  containers:
+
+      # 第一个容器：提供 HTTP 服务，监听 80 端口
+    - name: web
+      image: nginx:alpine
+      ports:
+        - containerPort: 80
+          name: http
+
+      # 第二个容器：只是个带 curl 和 wget 的工具箱
+      # 它自己不开任何端口，专门用来"从 Pod 内部"访问第一个容器
+      # 这个模式叫 sidecar（边车），真实场景常用于日志收集、代理、监控
+    - name: client
+      image: busybox:1.36
+      # command 覆盖镜像默认入口，让它别退出，保持运行
+      # 否则 busybox 默认跑完就退，容器会一直重启
+      command: ["sh", "-c"]
+      args:
+        - |
+          echo "=== 我是 client 容器 ==="
+          echo "本机 IP: $(hostname -i)"
+          echo "主机名: $(hostname)"
+          echo ""
+          echo "--- 用 localhost 访问 web 容器 ---"
+          wget -q -O - http://localhost:80/ | head -4
+          echo ""
+          echo "--- 用 127.0.0.1 访问（同一个东西）---"
+          wget -q -O - http://127.0.0.1:80/ | grep -i "title" || echo "(同上)"
+          echo ""
+          echo "=== 访问完成，休眠保持运行 ==="
+          sleep 3600
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 50m
+          memory: 32Mi

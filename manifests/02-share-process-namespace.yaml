@@ -1,0 +1,58 @@
+# =============================================================================
+# 第二课配套清单 C：共享进程命名空间
+# =============================================================================
+#
+# 用法:
+#   kubectl apply -f manifests/02-share-process-namespace.yaml
+#   kubectl exec shared-pid -c client -- ps aux
+#
+# 对比 02-shared-network-pod.yaml：
+#   那个 Pod 里，client 看不到 nginx 的进程（进程隔离）
+#   这个 Pod 里，client 能看到 nginx 的进程（进程共享）
+#
+# 关键开关：shareProcessNamespace: true
+# 默认是 false —— K8s 的设计选择：容器之间默认不互相窥探进程。
+# =============================================================================
+
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: shared-pid
+  labels:
+    app: shared-pid
+    lesson: "02"
+
+spec:
+  # 打开进程命名空间共享。
+  # false（默认）：每个容器有自己的 PID 1，互相看不见
+  # true         ：所有容器共用一个 PID 命名空间，能看到彼此的进程
+  #
+  # ⚠️ 副作用：容器里的进程不再是 PID 1，收不到内核直接发给 PID 1 的信号处理特权；
+  #    依赖「自己是 PID 1」来做信号转发的应用可能出问题。
+  #    常用于：调试、进程级监控 sidecar、需要看到全部进程的 agent。
+  shareProcessNamespace: true
+
+  containers:
+    - name: web
+      image: nginx:alpine
+      ports:
+        - containerPort: 80
+
+    - name: client
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:
+        - |
+          echo "=== shareProcessNamespace: true 时的进程列表 ==="
+          ps aux
+          echo ""
+          echo "=== 注意：能看到 nginx 的 master 和 worker 进程 ==="
+          sleep 3600
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 50m
+          memory: 32Mi

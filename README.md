@@ -25,10 +25,15 @@ open -a Docker && docker desktop kubernetes status
 k8s-practice/
 ├── README.md
 ├── .gitignore
-├── lessons/                     # 课件，按课次编号
-│   └── 01-k8s-is-a-reconciler.md
-├── manifests/                   # 可直接 kubectl apply 的清单
-│   └── 01-web-deployment.yaml
+├── lessons/                          # 课件，按课次编号
+│   ├── 01-k8s-is-a-reconciler.md
+│   └── 02-pod-and-pause.md
+├── manifests/                        # 可直接 kubectl apply 的清单
+│   ├── 01-web-deployment.yaml        # 3 副本 Deployment，全字段注释
+│   ├── 02-shared-network-pod.yaml    # 双容器共用 localhost
+│   ├── 02-pod-crash-behavior.yaml    # 一个容器崩了会怎样
+│   ├── 02-share-process-namespace.yaml  # 进程命名空间共享对比
+│   └── 02-init-container.yaml        # init 容器串行执行
 └── scripts/
     ├── setup-env.sh             # 环境自检 + 一键启 K8s
     ├── lesson01-demo.sh         # 第一课全部实验，自动演示
@@ -48,6 +53,7 @@ bash scripts/cleanup.sh        # 清理
 | 课次 | 主题 | 状态 |
 |---|---|---|
 | 01 | K8s 是什么：声明式与调和循环 | 已完成 |
+| 02 | Pod 到底是什么：pause 容器、共享与隔离 | 已完成 |
 
 ## 一条必须记住的主线
 
