@@ -19,10 +19,18 @@ case "$LESSON" in
     say "清理第二课资源"
     kubectl delete pod two-containers crash-demo shared-pid init-demo --ignore-not-found=true --wait=false
     ;;
+  03)
+    say "清理第三课资源"
+    kubectl delete deploy web web2 --ignore-not-found=true
+    kubectl delete rs -l app=web --ignore-not-found=true --wait=false
+    kubectl delete pod -l app=web --ignore-not-found=true --wait=false
+    ;;
   *)
     say "清理全部练习资源"
-    kubectl delete deploy web --ignore-not-found=true
+    kubectl delete deploy web web2 --ignore-not-found=true
+    kubectl delete rs -l app=web --ignore-not-found=true --wait=false
     kubectl delete pod two-containers crash-demo shared-pid init-demo --ignore-not-found=true --wait=false
+    kubectl delete pod -l app=web --ignore-not-found=true --wait=false
     ;;
 esac
 

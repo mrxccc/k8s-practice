@@ -27,25 +27,31 @@ k8s-practice/
 ├── .gitignore
 ├── lessons/                          # 课件，按课次编号
 │   ├── 01-k8s-is-a-reconciler.md
-│   └── 02-pod-and-pause.md
+│   ├── 02-pod-and-pause.md
+│   └── 03-deployment-and-replicaset.md
 ├── manifests/                        # 可直接 kubectl apply 的清单
 │   ├── 01-web-deployment.yaml        # 3 副本 Deployment，全字段注释
 │   ├── 02-shared-network-pod.yaml    # 双容器共用 localhost
 │   ├── 02-pod-crash-behavior.yaml    # 一个容器崩了会怎样
 │   ├── 02-share-process-namespace.yaml  # 进程命名空间共享对比
-│   └── 02-init-container.yaml        # init 容器串行执行
+│   ├── 02-init-container.yaml        # init 容器串行执行
+│   └── 03-deployment-rs.yaml         # Deployment → RS → Pod 三层结构
 └── scripts/
     ├── setup-env.sh             # 环境自检 + 一键启 K8s
     ├── lesson01-demo.sh         # 第一课全部实验，自动演示
-    └── cleanup.sh               # 清理实验资源
+    ├── lesson03-demo.sh         # 第三课 8 个实验，可单独跑某个
+    ├── measure-backoff.sh       # 第二课：实测容器重启退避间隔
+    └── cleanup.sh               # 清理实验资源（可按课次）
 ```
 
 ## 快速开始
 
 ```bash
-bash scripts/setup-env.sh      # 自检环境
-bash scripts/lesson01-demo.sh  # 跑第一课实验
-bash scripts/cleanup.sh        # 清理
+bash scripts/setup-env.sh        # 自检环境
+bash scripts/lesson01-demo.sh    # 跑第一课实验
+bash scripts/lesson03-demo.sh    # 跑第三课全部实验
+bash scripts/lesson03-demo.sh 7  # 只跑第三课第 7 个实验
+bash scripts/cleanup.sh          # 清理
 ```
 
 ## 课程进度
@@ -54,6 +60,7 @@ bash scripts/cleanup.sh        # 清理
 |---|---|---|
 | 01 | K8s 是什么：声明式与调和循环 | 已完成 |
 | 02 | Pod 到底是什么：pause 容器、共享与隔离 | 已完成 |
+| 03 | Deployment 与 ReplicaSet：属主关系与回滚 | 已完成 |
 
 ## 一条必须记住的主线
 
